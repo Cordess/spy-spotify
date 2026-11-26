@@ -22,7 +22,8 @@ namespace EspionSpotify
     {
         public const int MP3_MAX_NUMBER_CHANNELS = 2;
         public const int MP3_MAX_SAMPLE_RATE = 48000;
-        
+        private const int READ_PACE_MS = 50;
+
         private readonly bool _initiated;
         private readonly FileManager _fileManager;
         private readonly IFileSystem _fileSystem;
@@ -35,6 +36,7 @@ namespace EspionSpotify
         private string _tempEncodeFile;
         private string _tempOriginalFile;
         private bool _canBeSkippedValidated;
+        private bool _leadingSilenceTrimmed;
         private CancellationTokenSource _cancellationTokenSource;
         private OutputFile _currentOutputFile;
         private Stream _tempWaveWriter;
@@ -83,6 +85,9 @@ namespace EspionSpotify
         public int CountSeconds { get; set; }
         public bool Running { get; set; }
 
+        /// <summary>Absolute position in the throttler's audio stream where this track starts.</summary>
+        public long StartPosition { get; set; }
+
         private bool TrackIsFetchingMetadata => _track.MetaDataUpdated == null && !_userSettings.RecordEverythingEnabled && _userSettings.MediaFormat == MediaFormat.Mp3;
 
         private WaveFormat WaveFormat => _audioThrottler.WaveFormat;
@@ -118,17 +123,23 @@ namespace EspionSpotify
             _form.WriteIntoConsole(I18NKeys.LogRecording, _track.ToString());
             Running = true;
 
-            // await _audioThrottler.WaitBufferReady();
-            await RecordAvailableData(SilenceAnalyzer.TrimStart);
-            
+            // the previous recorder first reads the end of its track, which is still in the shared buffer
+            await _audioThrottler.WaitForReadPosition(StartPosition);
+
             while (Running)
             {
                 if (_cancellationTokenSource.IsCancellationRequested) return;
                 if (await StopRecordingIfTrackCanBeSkipped()) return;
-                await RecordAvailableData(SilenceAnalyzer.None);
+                if (!await RecordAvailableData()) await Task.Delay(READ_PACE_MS);
             }
 
-            await RecordAvailableData(SilenceAnalyzer.None);
+            // drain everything that was captured before the track changed
+            var endPosition = _audioThrottler.GetEndPosition(StartPosition) ?? _audioThrottler.MarkTrackBoundary();
+            while (_audioThrottler.ReadPosition < endPosition)
+            {
+                if (_cancellationTokenSource.IsCancellationRequested) return;
+                if (!await RecordAvailableData(drain: true)) break;
+            }
 
             await RecordingStopped();
         }
@@ -137,20 +148,35 @@ namespace EspionSpotify
 
         #region RecorderWriteUpcomingData
 
-        private async Task RecordAvailableData(SilenceAnalyzer analyzer)
+        private async Task<bool> RecordAvailableData(bool drain = false)
         {
-            if (_tempWaveWriter == null) return;
-            
-            var audio = await _audioThrottler.Read(analyzer);
-            if (audio == null) return;
-            
-            await Task.Run(async () =>
+            if (_tempWaveWriter == null) return false;
+
+            var audio = _audioThrottler.Read(StartPosition, drain);
+            if (audio == null) return false;
+
+            var offset = 0;
+            var count = audio.BytesRecordedCount;
+            if (!_leadingSilenceTrimmed)
             {
-                await _tempWaveWriter.WriteAsync(
-                    audio.Buffer,
-                    0,
-                    audio.BytesRecordedCount);
-            });
+                offset = LeadingSilenceLength(audio.Buffer, count, WaveFormat.BlockAlign);
+                _leadingSilenceTrimmed = offset < count;
+                count -= offset;
+            }
+
+            if (count > 0) await _tempWaveWriter.WriteAsync(audio.Buffer, offset, count);
+            return true;
+        }
+
+        /// <summary>
+        /// Length of the digital silence (all zero bytes) at the start, in whole frames.
+        /// Only exact zeros are removed, so quiet intros are never cut.
+        /// </summary>
+        private static int LeadingSilenceLength(byte[] buffer, int count, int blockAlign)
+        {
+            var i = 0;
+            while (i < count && buffer[i] == 0) i++;
+            return i == count ? count : i - i % blockAlign;
         }
 
         #endregion RecorderWriteUpcomingData

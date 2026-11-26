@@ -179,12 +179,12 @@ namespace EspionSpotify
         {
             if (!IsNewTrack(e.NewTrack)) return;
 
-            StopLastRecorder();
+            var trackStartPosition = StopLastRecorder();
 
             var canRecord = _isPlaying && !RecorderUpAndRunning && IsTypeAllowed && !IsMaxOrderNumberAsFileExceeded;
             if (canRecord)
             {
-                RecordSpotify();
+                RecordSpotify(trackStartPosition);
             }
             
             DoIKeepLastSong();
@@ -271,7 +271,7 @@ namespace EspionSpotify
             Spotify.OnTrackTimeChange += OnTrackTimeChanged;
         }
 
-        private void RecordSpotify()
+        private void RecordSpotify(long trackStartPosition)
         {
             if (!ExternalAPI.Instance.IsAuthenticated) return;
             if (_stopRecordingWhenSongEnds)
@@ -289,7 +289,10 @@ namespace EspionSpotify
                 audioThrottler: _audioThrottler,
                 userSettings: _userSettings,
                 track: ref _currentTrack,
-                fileSystem: _fileSystem);
+                fileSystem: _fileSystem)
+            {
+                StartPosition = trackStartPosition
+            };
 
             _recorderTasks.Add(new RecorderTask
             {
@@ -394,15 +397,29 @@ namespace EspionSpotify
                 _form.UpdateNumDown();
         }
 
-        private void StopLastRecorder()
+        /// <summary>
+        /// Marks the track change in the audio stream and stops the current recorder, which then
+        /// records everything captured before that point. Returns where the next track starts.
+        /// </summary>
+        private long StopLastRecorder()
         {
-            var recorder = _recorderTasks.LastOrDefault()?.Recorder;
-            if (recorder == null || _recorderTasks.Count == 0 || _recorderTasks.Last().Task.IsCompleted) return;
-            if (recorder.Running)
+            var boundary = _audioThrottler?.MarkTrackBoundary() ?? 0;
+
+            var lastTask = _recorderTasks.LastOrDefault();
+            var recorder = lastTask?.Recorder;
+            var isRecorderDraining = recorder != null && !lastTask.Task.IsCompleted && recorder.Running;
+            if (isRecorderDraining)
             {
-                recorder.Running = false;
                 recorder.CountSeconds = CountSeconds;
+                recorder.Running = false;
             }
+            else
+            {
+                // nobody owns the audio before the boundary (ad, paused, skipped track)
+                _audioThrottler?.DiscardUntil(boundary);
+            }
+
+            return boundary;
         }
 
         private void MutesSpotifyAds(bool value)

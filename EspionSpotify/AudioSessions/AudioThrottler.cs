@@ -1,51 +1,45 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EspionSpotify.Models;
-using EspionSpotify.AudioSessions;
-using EspionSpotify.Enums;
-using EspionSpotify.Extensions;
 using NAudio.CoreAudioApi;
-using NAudio.Utils;
 using NAudio.Wave;
 
 namespace EspionSpotify.AudioSessions
 {
+    /// <summary>
+    /// Captures the endpoint into a circular buffer that is shared by consecutive recorders.
+    /// Every byte gets an absolute stream position. A track change marks a boundary at the current
+    /// write position: the recorder of the ending track reads up to it, the next one starts at it,
+    /// so no audio is dropped or recorded twice at the transition.
+    /// </summary>
     public sealed class AudioThrottler: IAudioThrottler, IDisposable
     {
         private bool _disposed;
-        private const int DETECTED_SILENCE_MS = 500;
         private readonly object _lockObject;
-        
-        private const int BUFFER_TOTAL_SIZE_IN_SECOND = 4;
-        
+
+        private const int BUFFER_TOTAL_SIZE_IN_SECOND = 10;
+        private const int MAX_KEPT_BOUNDARIES = 16;
+        private const int WAIT_PREVIOUS_RECORDER_TIMEOUT_MS = 3_000;
+        private const int WAIT_PACE_MS = 20;
+
         private readonly IMainAudioSession _audioSession;
+        private readonly List<long> _boundaries = new List<long>();
 
         private CancellationTokenSource _cancellationTokenSource;
         private WasapiLoopbackCapture _waveIn;
         private IAudioCircularBuffer _buffer;
+        private long _totalBytesWritten;
+        private long _totalBytesRead;
 
-        private int WaveAverageShortPerSecond => (int) (_waveIn.WaveFormat.AverageBytesPerSecond / 2.0);
-        private int BufferReadOffset => (int)(_waveIn.WaveFormat.AverageBytesPerSecond * (BUFFER_TOTAL_SIZE_IN_SECOND / 4.0));
-        private int BufferMaxLength => _waveIn.WaveFormat.AverageBytesPerSecond * BUFFER_TOTAL_SIZE_IN_SECOND;
-        private int SilenceAverageShortLength => (int)(DETECTED_SILENCE_MS / 1_000.0 * WaveAverageShortPerSecond);
-        
+        private int BlockAlign => _waveIn.WaveFormat.BlockAlign;
+        private int ReadChunkLength => AlignDown(_waveIn.WaveFormat.AverageBytesPerSecond);
+        private int BufferMaxLength => AlignDown(_waveIn.WaveFormat.AverageBytesPerSecond * BUFFER_TOTAL_SIZE_IN_SECOND);
+
         public bool Running { get; set; }
         public WaveFormat WaveFormat => _waveIn.WaveFormat;
-
-        public bool BufferIsHalfFull
-        {
-            get
-            {
-                lock (_lockObject)
-                {
-                    return _buffer.Count > (int)(BufferMaxLength / 2.0);
-                }
-            }
-        }
 
         public bool BufferIsReady
         {
@@ -53,7 +47,18 @@ namespace EspionSpotify.AudioSessions
             {
                 lock (_lockObject)
                 {
-                    return _buffer.Count > BufferReadOffset;
+                    return _buffer != null && _buffer.Count >= ReadChunkLength;
+                }
+            }
+        }
+
+        public long ReadPosition
+        {
+            get
+            {
+                lock (_lockObject)
+                {
+                    return _totalBytesRead;
                 }
             }
         }
@@ -63,7 +68,7 @@ namespace EspionSpotify.AudioSessions
             _audioSession = audioSession;
             _lockObject = new object();
         }
-        
+
         public async Task Run(CancellationTokenSource cancellationTokenSource)
         {
             _cancellationTokenSource = cancellationTokenSource;
@@ -90,104 +95,108 @@ namespace EspionSpotify.AudioSessions
 
             silencer.Stop();
             silencer.Dispose();
-            
+
             _waveIn.StopRecording();
         }
 
         private WaveOutEvent CreateSilencer()
         {
-
             var silenceProvider = new SilenceProvider(_waveIn.WaveFormat).ToSampleProvider();
             var wo = new WaveOutEvent();
             wo.Init(silenceProvider);
             return wo;
         }
 
-        public async Task<AudioWaveBuffer> Read(SilenceAnalyzer silence = SilenceAnalyzer.None)
+        public long MarkTrackBoundary()
         {
-            AudioWaveBuffer result = null;
-
-            await WaitBufferReady();
-            
-            switch (silence)
+            lock (_lockObject)
             {
-                case SilenceAnalyzer.TrimStart:
-                {
-                    lock (_lockObject)
-                    {
-                        // temporary push
-                        _buffer.Advance(_buffer.Count);
-                            //marian
-                            var readPeek = _buffer.Peek(out var dataPeek, 0, _buffer.Count);
-                            var readPosition = BufferPositionWithoutSilence(dataPeek, readPeek, recursive: true);
-                            if (readPosition > 0)
-                            {
-                                _buffer.Advance(readPosition);
-                            }
-                            //marian ende
-                            var read = _buffer.Read(out var data, 0, _waveIn.WaveFormat.AverageBytesPerSecond);
-                        if (read > 0)
-                        {
-                            result = ToAudioWaveBuffer(data, read);
-                        }
-                    }
-
-                    break;
-                }
-                case SilenceAnalyzer.TrimEnd:
-                {
-                    lock (_lockObject)
-                    {
-                            //marian
-                            var readPeek = _buffer.Peek(out var dataPeek, 0, _buffer.Count);
-                            var validRead = BufferPositionWithoutSilence(dataPeek, readPeek, recursive: false);
-                            var read = _buffer.Read(out var data, 0, validRead);
-                            //var read = _buffer.Read(out var data, 0, _buffer.Count);
-                            //marian ende
-                        if (read > 0)
-                        {
-                            result = ToAudioWaveBuffer(data, read);
-                        }
-                    }
-
-                    break;
-                }
-                case SilenceAnalyzer.None:
-                {
-                    lock (_lockObject)
-                    {
-                        if (_buffer.Count >= BufferReadOffset)
-                        {
-                            var read = _buffer.Read(out var data, 0,
-                            _waveIn.WaveFormat.AverageBytesPerSecond);
-                            if (read > 0)
-                            {
-                                result = ToAudioWaveBuffer(data, read);
-                            }
-                        }
-                    }
-
-                    break;
-                }
-                default:
-                {
-                    throw new ArgumentOutOfRangeException(nameof(silence), silence,
-                        @"Cannot cast to Silence Analyzer. Not supported.");
-                }
+                var position = _totalBytesWritten;
+                if (!_boundaries.Contains(position)) _boundaries.Add(position);
+                // only boundaries close to the read position are still needed
+                if (_boundaries.Count > MAX_KEPT_BOUNDARIES) _boundaries.RemoveAt(0);
+                return position;
             }
-
-            return result;
         }
 
-        public async Task WaitBufferReady()
+        public long? GetEndPosition(long startPosition)
         {
-            var timeout = BUFFER_TOTAL_SIZE_IN_SECOND;
-            var pace = 100;
-            while (!BufferIsHalfFull && timeout > 0)
+            lock (_lockObject)
             {
-                timeout -= pace;
-                await Task.Delay(pace);
+                return EndPositionOf(startPosition);
             }
+        }
+
+        public void DiscardUntil(long position)
+        {
+            lock (_lockObject)
+            {
+                if (_buffer == null || _totalBytesRead >= position) return;
+                var skip = (int) Math.Min(position - _totalBytesRead, _buffer.Count);
+                _buffer.Advance(skip);
+                _totalBytesRead += skip;
+            }
+        }
+
+        public async Task WaitForReadPosition(long position)
+        {
+            var waited = 0;
+            while (ReadPosition < position && waited < WAIT_PREVIOUS_RECORDER_TIMEOUT_MS)
+            {
+                if (_cancellationTokenSource?.IsCancellationRequested == true) return;
+                await Task.Delay(WAIT_PACE_MS);
+                waited += WAIT_PACE_MS;
+            }
+
+            // the previous recorder never drained its part (skipped / failed): drop it
+            DiscardUntil(position);
+        }
+
+        public AudioWaveBuffer Read(long startPosition, bool drain = false)
+        {
+            lock (_lockObject)
+            {
+                if (_buffer == null) return null;
+                // the previous recorder has not consumed the end of its track yet
+                if (_totalBytesRead < startPosition) return null;
+
+                int count;
+                var endPosition = EndPositionOf(startPosition);
+                if (endPosition.HasValue)
+                {
+                    // the track ended: read everything up to the boundary, never past it
+                    if (_totalBytesRead >= endPosition.Value) return null;
+                    count = (int) Math.Min(_buffer.Count, endPosition.Value - _totalBytesRead);
+                }
+                else if (drain)
+                {
+                    count = _buffer.Count;
+                }
+                else
+                {
+                    if (_buffer.Count < ReadChunkLength) return null;
+                    count = ReadChunkLength;
+                }
+
+                count = AlignDown(count);
+                if (count <= 0) return null;
+
+                var read = _buffer.Read(out var data, 0, count);
+                _totalBytesRead += read;
+
+                return read > 0 ? new AudioWaveBuffer {Buffer = data, BytesRecordedCount = read} : null;
+            }
+        }
+
+        private long? EndPositionOf(long startPosition)
+        {
+            long? end = null;
+            foreach (var boundary in _boundaries.Where(b => b > startPosition))
+            {
+                if (end == null || boundary < end) end = boundary;
+            }
+
+            return end;
         }
 
         private void WaveIn_DataAvailable(object sender, WaveInEventArgs e)
@@ -201,53 +210,18 @@ namespace EspionSpotify.AudioSessions
                     _buffer = new AudioCircularBuffer(BufferMaxLength);
                 }
 
-                _buffer.Write(e.Buffer, 0, e.BytesRecorded);
+                // never write a partial frame, it would shift every following sample
+                var free = AlignDown(_buffer.MaxLength - _buffer.Count);
+                var count = Math.Min(AlignDown(e.BytesRecorded), free);
+                if (count <= 0) return;
+
+                _totalBytesWritten += _buffer.Write(e.Buffer, 0, count);
             }
         }
 
-        private AudioWaveBuffer ToAudioWaveBuffer(byte[] data, int read)
+        private int AlignDown(int count)
         {
-            return new AudioWaveBuffer
-            {
-                Buffer = data,
-                BytesRecordedCount = read,
-                 WithSilence = WithSilence(data, read)
-            };
-        }
-
-        private bool WithSilence(byte[] buffer, int count)
-        {
-            var received = new byte[count];
-            Array.Copy(buffer, 0, received, 0, count);
-            return received.TakeWhile(x => x == 0).Count() > SilenceAverageShortLength;
-        }
-
-        private int BufferPositionWithoutSilence(byte[] buffer, int count, bool recursive = false)
-        {
-            var received = new byte[count];
-            Array.Copy(buffer, 0, received, 0, count);
-            var atPositionList = new List<int>();
-            
-            var bouncePerSample = (int) (SilenceAverageShortLength / 2.0);
-            for (var i = 0; i < received.Length; i += bouncePerSample)
-            {
-                var sample = new short[SilenceAverageShortLength];
-                var readCount = Math.Min(SilenceAverageShortLength, received.Length - i);
-                Array.Copy(received, i, sample, 0, readCount);
-
-                var average = sample.Average(x => x);
-                if (average > 0) continue;
-
-                atPositionList.Add(i);
-                if (!recursive) break;
-            }
-
-            if (atPositionList.Any())
-            {
-                return recursive ? atPositionList.Last() : atPositionList.First();
-            }
-
-            return BufferReadOffset;
+            return count - count % BlockAlign;
         }
 
         #region Dispose
@@ -264,13 +238,13 @@ namespace EspionSpotify.AudioSessions
 
             if (disposing)
             {
-                _cancellationTokenSource.Cancel();
-                _waveIn.Dispose();
+                _cancellationTokenSource?.Cancel();
+                _waveIn?.Dispose();
             }
 
             _disposed = true;
         }
 
-        #endregion DisposeRecorder
+        #endregion Dispose
     }
 }

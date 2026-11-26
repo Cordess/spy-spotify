@@ -110,14 +110,13 @@ namespace EspionSpotify.AudioSessions
         /// <returns>Number of bytes actually read</returns>
         public int Read(out byte[] data, int offset, int count)
         {
-            data = new byte[MaxLength];
-            
             lock (_lockObject)
             {
                 if (count > _byteCount)
                 {
                     count = _byteCount;
                 }
+                data = new byte[offset + count];
                 var bytesRead = 0;
                 var readToEnd = Math.Min(_buffer.Length - _readPosition, count);
                 Array.Copy(_buffer, _readPosition, data, offset, readToEnd);
@@ -147,15 +146,14 @@ namespace EspionSpotify.AudioSessions
         /// <returns>Number of bytes actually read</returns>
         public int Peek(out byte[] data, int offset, int count)
         {
-            data = new byte[MaxLength];
-            var temporaryReadPosition = _readPosition;
-            var temporaryBytesRead = _byteCount;
             lock (_lockObject)
             {
-                if (count > temporaryBytesRead)
+                var temporaryReadPosition = _readPosition;
+                if (count > _byteCount)
                 {
-                    count = temporaryBytesRead;
+                    count = _byteCount;
                 }
+                data = new byte[offset + count];
                 var bytesRead = 0;
                 var readToEnd = Math.Min(_buffer.Length - temporaryReadPosition, count);
                 Array.Copy(_buffer, temporaryReadPosition, data, offset, readToEnd);
