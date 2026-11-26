@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Spytify (.NET Framework)",
+      "type": "clr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/EspionSpotify/bin/Debug/Spytify.exe",
+      "cwd": "${workspaceFolder}/EspionSpotify/bin/Debug",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    },
+    {
+      "name": "FakeSpotify (.NET Framework)",
+      "type": "clr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/EspionSpotify.FakeSpotify/bin/Debug/Spotify.exe",
+      "cwd": "${workspaceFolder}/EspionSpotify.FakeSpotify/bin/Debug",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    },
+    {
+      "name": "Attach to process",
+      "type": "clr",
+      "request": "attach"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "dotnet.defaultSolution": "EspionSpotify.sln",
+  "files.exclude": {
+    "**/bin": true,
+    "**/obj": true,
+    "**/.vs": true,
+    "packages": true
+  }
+}
