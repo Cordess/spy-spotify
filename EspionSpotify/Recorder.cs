@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -128,7 +128,7 @@ namespace EspionSpotify
                 await RecordAvailableData(SilenceAnalyzer.None);
             }
 
-            await RecordAvailableData(SilenceAnalyzer.TrimEnd);
+            await RecordAvailableData(SilenceAnalyzer.None);
 
             await RecordingStopped();
         }

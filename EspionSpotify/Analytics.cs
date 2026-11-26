@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using PCLWebUtility;
+//using PCLWebUtility;
 
 namespace EspionSpotify
 {
@@ -33,8 +33,8 @@ namespace EspionSpotify
             _cm = version;
             _cs = Environment.OSVersion.ToString();
             _ul = CultureInfo.CurrentCulture.Name;
-            _ua = WebUtility.UrlEncode(
-                $"Mozilla/5.0 ({osPlatform}; {osArchitecture}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.132 Safari/537.36");
+            //_ua = WebUtility.UrlEncode(
+            //    $"Mozilla/5.0 ({osPlatform}; {osArchitecture}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.132 Safari/537.36");
             _sr = $"{screenBoundaries.Width}x{screenBoundaries.Height}";
         }
 
@@ -49,44 +49,44 @@ namespace EspionSpotify
         public async Task<bool> LogAction(string action)
         {
             if (LastAction.Equals(action) && DateTime.Now - LastRequest < TimeSpan.FromMinutes(5)) return false;
+            return true;
+        //    var data = new Dictionary<string, string>
+        //    {
+        //        {"v", "1"},
+        //        {"tid", ANALYTICS_TID}, // App id
+        //        {"t", "pageview"}, // Analytics type
+        //        {"cid", _cid}, // Client id
+        //        {"cm", _cm}, // Campaign medium, App version
+        //        {"av", _cm}, // App version
+        //        {"cn", Constants.SPYTIFY}, // Campaign name
+        //        {"an", Constants.SPYTIFY}, // App name
+        //        {"cs", WebUtility.UrlEncode(_cs)}, // Campaign source, OS Version
+        //        {"ul", _ul}, // User Language
+        //        {"sr", _sr}, // Screen resolution
+        //        {"ua", _ua}, // User-Agent overwrite
+        //        {"dh", "jwallet.github.io/spy-spotify"}, // Document host
+        //        {"dl", $"/{action}"}, // Document link
+        //        {"dt", action}, // Document title
+        //        {"cd", action} // Screen name
+        //    };
 
-            var data = new Dictionary<string, string>
-            {
-                {"v", "1"},
-                {"tid", ANALYTICS_TID}, // App id
-                {"t", "pageview"}, // Analytics type
-                {"cid", _cid}, // Client id
-                {"cm", _cm}, // Campaign medium, App version
-                {"av", _cm}, // App version
-                {"cn", Constants.SPYTIFY}, // Campaign name
-                {"an", Constants.SPYTIFY}, // App name
-                {"cs", WebUtility.UrlEncode(_cs)}, // Campaign source, OS Version
-                {"ul", _ul}, // User Language
-                {"sr", _sr}, // Screen resolution
-                {"ua", _ua}, // User-Agent overwrite
-                {"dh", "jwallet.github.io/spy-spotify"}, // Document host
-                {"dl", $"/{action}"}, // Document link
-                {"dt", action}, // Document title
-                {"cd", action} // Screen name
-            };
+        //    var content = new FormUrlEncodedContent(data);
+        //    var success = false;
 
-            var content = new FormUrlEncodedContent(data);
-            var success = false;
+        //    try
+        //    {
+        //        var resp = await _client.PostAsync(ANALYTICS_URL, content);
+        //        success = resp.IsSuccessStatusCode;
+        //    }
+        //    catch
+        //    {
+        //        // ignored
+        //    }
 
-            try
-            {
-                var resp = await _client.PostAsync(ANALYTICS_URL, content);
-                success = resp.IsSuccessStatusCode;
-            }
-            catch
-            {
-                // ignored
-            }
+        //    LastAction = action;
+        //    LastRequest = DateTime.Now;
 
-            LastAction = action;
-            LastRequest = DateTime.Now;
-
-            return success;
+        //    return success;
         }
     }
 

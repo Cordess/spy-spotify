@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -117,14 +117,15 @@ namespace EspionSpotify.AudioSessions
                     {
                         // temporary push
                         _buffer.Advance(_buffer.Count);
-
-                        // var readPeek = _buffer.Peek(out var dataPeek, 0, _buffer.Count);
-                        // var readPosition = BufferPositionWithoutSilence(dataPeek, readPeek, recursive: true);
-                        // if (readPosition > 0)
-                        // {
-                        //     _buffer.Advance(readPosition);
-                        // }
-                        var read = _buffer.Read(out var data, 0, _waveIn.WaveFormat.AverageBytesPerSecond);
+                            //marian
+                            var readPeek = _buffer.Peek(out var dataPeek, 0, _buffer.Count);
+                            var readPosition = BufferPositionWithoutSilence(dataPeek, readPeek, recursive: true);
+                            if (readPosition > 0)
+                            {
+                                _buffer.Advance(readPosition);
+                            }
+                            //marian ende
+                            var read = _buffer.Read(out var data, 0, _waveIn.WaveFormat.AverageBytesPerSecond);
                         if (read > 0)
                         {
                             result = ToAudioWaveBuffer(data, read);
@@ -137,10 +138,12 @@ namespace EspionSpotify.AudioSessions
                 {
                     lock (_lockObject)
                     {
-                        // var readPeek = _buffer.Peek(out var dataPeek, 0, _buffer.Count);
-                        // var validRead = BufferPositionWithoutSilence(dataPeek, readPeek, recursive: false);
-                        // var read = _buffer.Read(out var data, 0, validRead);
-                        var read = _buffer.Read(out var data, 0, _buffer.Count);
+                            //marian
+                            var readPeek = _buffer.Peek(out var dataPeek, 0, _buffer.Count);
+                            var validRead = BufferPositionWithoutSilence(dataPeek, readPeek, recursive: false);
+                            var read = _buffer.Read(out var data, 0, validRead);
+                            //var read = _buffer.Read(out var data, 0, _buffer.Count);
+                            //marian ende
                         if (read > 0)
                         {
                             result = ToAudioWaveBuffer(data, read);
@@ -208,16 +211,16 @@ namespace EspionSpotify.AudioSessions
             {
                 Buffer = data,
                 BytesRecordedCount = read,
-                // WithSilence = WithSilence(data, read)
+                 WithSilence = WithSilence(data, read)
             };
         }
-        
-        // private bool WithSilence(byte[] buffer, int count)
-        // {
-        //     var received = new byte[count];
-        //     Array.Copy(buffer, 0, received, 0, count);
-        //     return received.TakeWhile(x => x == 0).Count() > SilenceAverageByteLength;
-        // }
+
+        private bool WithSilence(byte[] buffer, int count)
+        {
+            var received = new byte[count];
+            Array.Copy(buffer, 0, received, 0, count);
+            return received.TakeWhile(x => x == 0).Count() > SilenceAverageShortLength;
+        }
 
         private int BufferPositionWithoutSilence(byte[] buffer, int count, bool recursive = false)
         {

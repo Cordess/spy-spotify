@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.Linq;
@@ -350,7 +350,7 @@ namespace EspionSpotify
                 _audioSession.UnrouteSpotifyAudioSessions();
             }
             
-            _audioThrottler.Running = false;
+            if(_audioThrottler != null) _audioThrottler.Running = false;
         }
 
         private void ResetSpotifyHandler()

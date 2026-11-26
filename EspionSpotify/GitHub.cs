@@ -31,6 +31,7 @@ namespace EspionSpotify
 
         public static async Task GetVersion()
         {
+            return;
             if (!Uri.TryCreate(API_LATEST_RELEASE_URL, UriKind.Absolute, out var uri)) return;
 
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -22,7 +22,7 @@ using MetroFramework;
 using MetroFramework.Controls;
 using MetroFramework.Forms;
 using NAudio.Lame;
-using Unosquare.Swan;
+//using Unosquare.Swan;
 
 namespace EspionSpotify
 {
@@ -1066,7 +1066,8 @@ namespace EspionSpotify
 
         private void LnkRelease_Click(object sender, EventArgs e)
         {
-            GitHub.Update();
+            MetroMessageBox.Show(this, "Updater ausgebaut");
+            //GitHub.Update();
         }
 
         private void TxtRecordingTimer_Leave(object sender, EventArgs e)
@@ -1083,12 +1084,13 @@ namespace EspionSpotify
         {
             lnkAudioVirtualCable.Enabled = false;
             if (!(lnkAudioVirtualCable.Visible = AudioVirtualCableDriver.IsFound)) return;
-            if (!AudioVirtualCableDriver.SetupDriver())
-                MetroMessageBox.Show(this,
-                    Rm.GetString(I18NKeys.MsgBodyDriverInstallationFailed),
-                    "Audio Virtual Driver",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Question);
+            MetroMessageBox.Show(this, "AudioVirtualCable Driver Setup ausgebaut, manuell Treiber installieren");
+            //if (!AudioVirtualCableDriver.SetupDriver())
+            //    MetroMessageBox.Show(this,
+            //        Rm.GetString(I18NKeys.MsgBodyDriverInstallationFailed),
+            //        "Audio Virtual Driver",
+            //        MessageBoxButtons.OK,
+            //        MessageBoxIcon.Question);
             lnkAudioVirtualCable.Enabled = true;
         }
 
@@ -1109,14 +1111,15 @@ namespace EspionSpotify
 
         private void LnkFAQ_Click(object sender, EventArgs e)
         {
-            Process.Start(GitHub.WEBSITE_FAQ_URL);
-            Task.Run(async () => await _analytics.LogAction("faq"));
+            MetroMessageBox.Show(this, "FAQ ausgebaut");
+            //Process.Start(GitHub.WEBSITE_FAQ_URL);
+            //Task.Run(async () => await _analytics.LogAction("faq"));
         }
 
         private void LnkDonate_Click(object sender, EventArgs e)
         {
-            Process.Start(GitHub.WEBSITE_DONATE_URL);
-            Task.Run(async () => await _analytics.LogAction("donate"));
+            //Process.Start(GitHub.WEBSITE_DONATE_URL);
+            //Task.Run(async () => await _analytics.LogAction("donate"));
         }
 
         private void LnkSpotifyCredentials_Click(object sender, EventArgs e)

@@ -430,7 +430,7 @@
     <Content Include="Drivers\readme.txt">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
-    <Content Include="Drivers\VBCABLE_ControlPanel.exe">
+    <!-- <Content Include="Drivers\VBCABLE_ControlPanel.exe">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Content Include="Drivers\VBCABLE_Setup.exe">
@@ -438,7 +438,7 @@
     </Content>
     <Content Include="Drivers\VBCABLE_Setup_x64.exe">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
+    </Content> -->
     <Content Include="Drivers\vbMmeCable64_2003.inf">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
@@ -460,12 +460,12 @@
     <Content Include="Drivers\vbMmeCable_xp.inf">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
-    <Content Include="libmp3lame.32.dll">
+    <!-- <Content Include="libmp3lame.32.dll">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Content Include="libmp3lame.64.dll">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
+    </Content> -->
     <Content Include="Resources\add_device.gif" />
     <None Include="Resources\spotify.gif" />
     <None Include="Resources\faq.gif" />
