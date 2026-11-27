@@ -27,6 +27,8 @@ namespace EspionSpotify
 
         private readonly IFrmEspionSpotify _form;
         private readonly List<RecorderTask> _recorderTasks;
+        // Spotify events run on separate thread-pool tasks, so every access to the list is locked
+        private readonly object _recorderTasksLock = new object();
         private readonly UserSettings _userSettings;
         private Track _currentTrack;
         private bool _disposed;
@@ -77,7 +79,18 @@ namespace EspionSpotify
         public int CountSeconds { get; set; }
         public ISpotifyHandler Spotify { get; set; }
 
-        public bool RecorderUpAndRunning => _recorderTasks.Any(x => 
+        private RecorderTask[] RecorderTasksSnapshot
+        {
+            get
+            {
+                lock (_recorderTasksLock)
+                {
+                    return _recorderTasks.ToArray();
+                }
+            }
+        }
+
+        public bool RecorderUpAndRunning => RecorderTasksSnapshot.Any(x =>
             !x.Task.IsCompleted && 
             x.Recorder != null && 
             x.Recorder.Running &&
@@ -165,7 +178,7 @@ namespace EspionSpotify
             _isPlaying = e.Playing;
 
             // was paused
-            if (!_isPlaying && _recorderTasks.Any(x => x.Task.Status == TaskStatus.Running))
+            if (!_isPlaying && RecorderTasksSnapshot.Any(x => x.Task.Status == TaskStatus.Running))
             {
                 _form.UpdateNumUp();
             }
@@ -294,12 +307,16 @@ namespace EspionSpotify
                 StartPosition = trackStartPosition
             };
 
-            _recorderTasks.Add(new RecorderTask
+            var recorderTask = new RecorderTask
             {
                 Task = Task.Run(() => recorder.Run(_cancellationToken), _cancellationToken.Token),
                 Recorder = recorder,
                 Token = _cancellationToken
-            });
+            };
+            lock (_recorderTasksLock)
+            {
+                _recorderTasks.Add(recorderTask);
+            }
             
             _form.UpdateIconSpotify(_isPlaying, true);
         }
@@ -338,7 +355,7 @@ namespace EspionSpotify
                 Enabled = false
             };
 
-            while (_recorderTasks.Count == 0 && SpotifyConnect.IsSpotifyRunning()) await Task.Delay(300);
+            while (RecorderTasksSnapshot.Length == 0 &&SpotifyConnect.IsSpotifyRunning()) await Task.Delay(300);
 
             _recordingTimer.Enabled = true;
         }
@@ -384,14 +401,20 @@ namespace EspionSpotify
 
         private void ManageRecorderTasks()
         {
-            if (_recorderTasks.Count > 0) _form.UpdateNumUp();
-            _recorderTasks.RemoveAll(x => x.Task.Status == TaskStatus.RanToCompletion);
+            bool hadRecorders;
+            lock (_recorderTasksLock)
+            {
+                hadRecorders = _recorderTasks.Count > 0;
+                _recorderTasks.RemoveAll(x => x.Task.Status == TaskStatus.RanToCompletion);
+            }
+
+            if (hadRecorders) _form.UpdateNumUp();
         }
 
         private void DoIKeepLastSong()
         {
             // always increment when session ends
-            if (!Running && _recorderTasks.Any(t => t.Task.Status != TaskStatus.RanToCompletion)) _form.UpdateNumUp();
+            if (!Running && RecorderTasksSnapshot.Any(t => t.Task.Status != TaskStatus.RanToCompletion)) _form.UpdateNumUp();
             // valid if the track is removed, go back one count
             if (RecorderUpAndRunning && CountSeconds < _userSettings.MinimumRecordedLengthSeconds)
                 _form.UpdateNumDown();
@@ -405,7 +428,7 @@ namespace EspionSpotify
         {
             var boundary = _audioThrottler?.MarkTrackBoundary() ?? 0;
 
-            var lastTask = _recorderTasks.LastOrDefault();
+            var lastTask = RecorderTasksSnapshot.LastOrDefault();
             var recorder = lastTask?.Recorder;
             var isRecorderDraining = recorder != null && !lastTask.Task.IsCompleted && recorder.Running;
             if (isRecorderDraining)
@@ -440,7 +463,7 @@ namespace EspionSpotify
                 ResetAudioSession();
                 ResetSpotifyHandler();
 
-                _recorderTasks.ForEach(x =>
+                Array.ForEach(RecorderTasksSnapshot, x =>
                 {
                     x.Token.Cancel();
                     try
